@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 import { checkFallbackError } from "../../open-sse/services/accountFallback.js";
 import { TRANSIENT_COOLDOWN_MS } from "../../open-sse/config/errorConfig.js";
 
-// Exact message shape 9router produces for the groq 413 TPM error
+// Exact message shape nanorouter produces for the groq 413 TPM error
 // (formatProviderError wraps the upstream body as "[413]: <body>").
 const GROQ_TPM_413 = `[413]: {"error":{"message":"Request too large for model \`openai/gpt-oss-120b\` in organization \`org_xyz\` service tier \`on_demand\` on tokens per minute (TPM): Limit 8000, Requested 21039, please reduce your message size and try again. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing","type":"tokens","code":"rate_limit_exceeded"}}`;
 

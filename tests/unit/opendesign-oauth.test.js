@@ -92,7 +92,7 @@ describe("OpenDesign device authorization", () => {
     expect(calls[0].init.headers["user-agent"]).toMatch(/^open-design-cli\//);
     const body = JSON.parse(calls[0].init.body);
     expect(body.profile).toBe("prod");
-    expect(body.cliVersion).toBe("9router");
+    expect(body.cliVersion).toBe("nanorouter");
     expect(typeof body.host).toBe("string");
 
     expect(data.device_code).toBe("device-1");

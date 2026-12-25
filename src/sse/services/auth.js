@@ -42,7 +42,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
   const recoverRateLimitLocks = RATE_LIMIT_RECOVERY[providerId];
   if (!recoverRateLimitLocks) return credentials;
 
-  // A Codex or Claude usage limit can be reset outside 9router (for example a
+  // A Codex or Claude usage limit can be reset outside nanorouter (for example a
   // reset credit/grant consumed in the vendor app). The model lock only stores
   // the old reset deadline, so ask the live usage endpoint whether it still holds.
   // While another account serves the request, probe the locked ones in the
@@ -422,7 +422,7 @@ function isLockReleasedByUsage(provider, usage, lockKey) {
 
 /**
  * Unlock a 429-limited account when a usage read shows its quota is available again
- * (reset or quota bought outside 9router). Other errors (401/403/5xx) are left alone.
+ * (reset or quota bought outside nanorouter). Other errors (401/403/5xx) are left alone.
  * @param {string} connectionId
  * @param {object} usage - result of getUsageForProvider
  * @param {number} readStartedAt - ms timestamp taken before the usage read

@@ -1,5 +1,5 @@
 /**
- * Recover Claude OAuth model locks invalidated by a usage reset outside 9router.
+ * Recover Claude OAuth model locks invalidated by a usage reset outside nanorouter.
  *
  * A Claude 429 carries the upstream window reset time (often hours or days away),
  * and the local model lock keeps that deadline. A limit reset grant consumed in

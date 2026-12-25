@@ -71,7 +71,7 @@ export class ChatGptExecutor extends BaseExecutor {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
       Authorization: `Bearer ${credentials.accessToken || credentials.apiKey || ""}`,
-      "User-Agent": "9Router",
+      "User-Agent": "nanorouter",
     };
   }
 

@@ -119,8 +119,8 @@ const opendesign = {
     const started = await requestJson(`${API_BASE}/cli/device-authorizations`, {
       method: "POST",
       body: {
-        cliVersion: "9router",
-        host: process.env.HOSTNAME || "9router",
+        cliVersion: "nanorouter",
+        host: process.env.HOSTNAME || "nanorouter",
         profile: "prod",
       },
     });

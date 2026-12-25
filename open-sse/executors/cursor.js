@@ -506,7 +506,7 @@ const CURSOR_EMPTY_TURN_RETRY_DELAY_MS = (() => {
 export function tailOnlyCursorMessages(messages) {
   if (!Array.isArray(messages) || messages.length === 0) return messages || [];
   const systemMessages = messages.filter(
-    (message) => message?.role === ROLE.SYSTEM && !String(message?.content || "").includes("[9router]"),
+    (message) => message?.role === ROLE.SYSTEM && !String(message?.content || "").includes("[nanorouter]"),
   );
   const chatMessages = messages.filter((message) => message?.role !== ROLE.SYSTEM);
   let anchor = chatMessages.length - 1;
@@ -520,7 +520,7 @@ export function tailOnlyCursorMessages(messages) {
   const tail = chatMessages.slice(Math.max(0, tailStart));
   const note = {
     role: ROLE.SYSTEM,
-    content: `[9router] Long session: ${messages.length} messages trimmed to the latest turn. Answer the current request; re-read files if needed.`,
+    content: `[nanorouter] Long session: ${messages.length} messages trimmed to the latest turn. Answer the current request; re-read files if needed.`,
   };
   return [...systemMessages, note, ...tail];
 }
