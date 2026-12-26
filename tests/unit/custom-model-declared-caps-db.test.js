@@ -13,7 +13,7 @@ let resolver;
 let reader;
 
 beforeAll(async () => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-declared-caps-"));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nanorouter-declared-caps-"));
   process.env.DATA_DIR = tempDir;
   vi.resetModules();
   db = await import("@/lib/db/index.js");

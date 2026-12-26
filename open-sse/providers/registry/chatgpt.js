@@ -33,7 +33,7 @@ const chatgpt = {
     format: "openai-responses",
     forceStream: true,
     headers: {
-      "User-Agent": "9Router",
+      "User-Agent": "nanorouter",
     },
   },
   oauth: {

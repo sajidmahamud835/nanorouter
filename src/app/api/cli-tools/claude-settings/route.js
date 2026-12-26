@@ -21,7 +21,7 @@ function setCompactModel(settings, model) {
   }
 
   const { model: current, other } = readCompactHeaders(env);
-  const previous = settings._9routerCompactRestore;
+  const previous = settings._nanorouterCompactRestore;
   if (!current && !previous) return;
   if (other) env.ANTHROPIC_CUSTOM_HEADERS = other;
   else delete env.ANTHROPIC_CUSTOM_HEADERS;
@@ -34,7 +34,7 @@ function setCompactModel(settings, model) {
     if (typeof previous.precompute === "boolean") settings.precomputeCompactionEnabled = previous.precompute;
     else delete settings.precomputeCompactionEnabled;
   }
-  delete settings._9routerCompactRestore;
+  delete settings._nanorouterCompactRestore;
 }
 
 // Exa MCP def — reuse from coworkPlugins (DRY).
@@ -128,14 +128,14 @@ export async function GET() {
     }
 
     const settings = await readSettings();
-    const has9Router = !!(settings?.env?.ANTHROPIC_BASE_URL);
+    const hasNanorouter = !!(settings?.env?.ANTHROPIC_BASE_URL);
     const claudeJson = await readClaudeJson();
 
     return NextResponse.json({
       installed: true,
       settings,
       compactModel: readCompactHeaders(settings?.env).model,
-      has9Router,
+      hasNanorouter,
       exaMcpEnabled: !!claudeJson?.mcpServers?.exa,
       settingsPath: getClaudeSettingsPath(),
     });

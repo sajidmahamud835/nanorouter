@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Debian/Ubuntu) — a dead daemon looked alive and TUN-mode.
 //
 // These tests run the real module against real processes: a stand-in
-// "tailscaled" script started with the same flags 9Router passes. Linux
+// "tailscaled" script started with the same flags nanorouter passes. Linux
 // only: the probe is pgrep-based and the bug is a /bin/sh wrapper effect.
 const isLinux = os.platform() === "linux";
 
@@ -23,8 +23,8 @@ describe.skipIf(!isLinux)("tailscale daemon detection (#5988)", () => {
   let tailscale;
 
   beforeEach(() => {
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-ts-detect-"));
-    fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-ts-fakebin-"));
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "nanorouter-ts-detect-"));
+    fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "nanorouter-ts-fakebin-"));
     process.env.DATA_DIR = dataDir;
     vi.resetModules();
     daemon = null;
