@@ -1,0 +1,92 @@
+services:
+  9router:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sajidmahamud835/nanorouter:latest
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /app/data
+      PORT: "20128"
+      HOSTNAME: 0.0.0.0
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET}
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD}
+      API_KEY_SECRET: ${API_KEY_SECRET}
+      MACHINE_ID_SALT: ${MACHINE_ID_SALT}
+      BASE_URL: https://${ROUTER_HOST}
+      NEXT_PUBLIC_BASE_URL: https://${ROUTER_HOST}
+      HEADROOM_URL: http://headroom:8787
+      AUTH_COOKIE_SECURE: "true"
+      REQUIRE_API_KEY: "true"
+    volumes:
+      - 9router-data:/app/data
+    depends_on:
+      headroom:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --spider
+        - -q
+        - http://127.0.0.1:20128/api/health
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-web.rule=Host(`ai.alharih.com`)
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-web.entrypoints=web
+      - traefik.http.services.alharih-utilities-9router-hnlcti-9-web.loadbalancer.server.port=20128
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-web.service=alharih-utilities-9router-hnlcti-9-web
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-web.middlewares=redirect-to-https@file
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-websecure.rule=Host(`ai.alharih.com`)
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-websecure.entrypoints=websecure
+      - traefik.http.services.alharih-utilities-9router-hnlcti-9-websecure.loadbalancer.server.port=20128
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-websecure.service=alharih-utilities-9router-hnlcti-9-websecure
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-9-websecure.tls.certresolver=letsencrypt
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-7-web.rule=Host(`alharih-utilities-9router-6054e3-94-250-202-119.sslip.io`)
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-7-web.entrypoints=web
+      - traefik.http.services.alharih-utilities-9router-hnlcti-7-web.loadbalancer.server.port=20128
+      - traefik.http.routers.alharih-utilities-9router-hnlcti-7-web.service=alharih-utilities-9router-hnlcti-7-web
+      - traefik.enable=true
+      - dokploy.organization.id=sH13n7mZhm0TSY37dJmLU
+      - dokploy.project.id=2E5jT_ns3_fjXyi9RXxYO
+      - dokploy.project=ALHarih Utilities
+      - dokploy.environment.id=2uH0dvV2SMaIsPApubBp-
+      - dokploy.environment=production
+      - dokploy.application.id=n918bf3s26lwGQiEZm0H4
+      - dokploy.application=9router
+      - dokploy.service=9router
+    networks:
+      - dokploy-network
+      - default
+  headroom:
+    image: ghcr.io/chopratejas/headroom:0.6.7
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8787/health')
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      - dokploy.organization.id=sH13n7mZhm0TSY37dJmLU
+      - dokploy.project.id=2E5jT_ns3_fjXyi9RXxYO
+      - dokploy.project=ALHarih Utilities
+      - dokploy.environment.id=2uH0dvV2SMaIsPApubBp-
+      - dokploy.environment=production
+      - dokploy.application.id=n918bf3s26lwGQiEZm0H4
+      - dokploy.application=9router
+      - dokploy.service=headroom
+volumes:
+  9router-data: null
+networks:
+  dokploy-network:
+    external: true
