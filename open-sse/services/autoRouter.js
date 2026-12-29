@@ -17,6 +17,9 @@ const HARD_CAPS = ["vision", "pdf", "audioInput", "videoInput"];
 // Cost used when a model has no pricing entry. Keeps an unknown (often
 // premium) model from masquerading as free and outranking a real $0 model.
 const UNKNOWN_COST = 8;
+// Hermes-class clients carry a large system prompt + tool schemas, so "auto"
+// must not fall back to a tiny-context model even for short prompts.
+const MIN_CONTEXT = 65536;
 
 function splitModel(modelStr) {
   if (typeof modelStr !== "string") return { provider: "", model: "" };
@@ -39,6 +42,22 @@ function textFromContent(content) {
       .join(" ");
   }
   return "";
+}
+
+/** Rough character count of the request's input (prompt + system + tools). */
+export function estimateInputChars(body) {
+  if (!body || typeof body !== "object") return 0;
+  try {
+    const parts = [];
+    if (body.messages) parts.push(JSON.stringify(body.messages));
+    if (body.input) parts.push(JSON.stringify(body.input));
+    if (body.system) parts.push(JSON.stringify(body.system));
+    if (typeof body.prompt === "string") parts.push(body.prompt);
+    if (body.tools) parts.push(JSON.stringify(body.tools));
+    return parts.join("").length;
+  } catch {
+    return 0;
+  }
 }
 
 /** Latest user turn text (truncated) — used for task classification. */
@@ -148,6 +167,13 @@ export function scoreModels({ body, models }) {
   const { task, long } = classifyTask(text, body);
   const needs = detectNeededCaps(body);
   const wantsTools = Array.isArray(body?.tools) && body.tools.length > 0;
+  // Context window the request actually needs: prompt + tool schemas + the
+  // requested output, with a margin. Reserved output is capped so a very large
+  // max_tokens doesn't disqualify every model.
+  const estInputTokens = Math.ceil(estimateInputChars(body) / 4) + (wantsTools ? 400 : 0);
+  const maxOut = Number(body?.max_tokens || body?.max_completion_tokens || 0) || 0;
+  const reservedOut = Math.min(maxOut, 32000);
+  const requiredContext = Math.max(MIN_CONTEXT, Math.ceil(estInputTokens * 1.2) + reservedOut + 512);
 
   const rows = (models || []).map((m, i) => {
     const { provider, model } = splitModel(m);
@@ -165,8 +191,13 @@ export function scoreModels({ body, models }) {
     const missingHard = [...needs].filter((c) => HARD_CAPS.includes(c) && caps[c] !== true);
     if (missingHard.length) score -= 1000 * missingHard.length;
 
-    // A request carrying tools cannot be served by a model without tool support.
-    if (wantsTools && caps.tools === false) score -= 500;
+    // A request carrying tools is only usable by a model that declares tool
+    // support — anything not explicitly `true` is a liability.
+    if (wantsTools && caps.tools !== true) score -= 800;
+
+    // The chosen model must fit the request; a window smaller than
+    // prompt+output is unusable and must never win on cost.
+    if (t.ctx > 0 && t.ctx < requiredContext) score -= 900;
 
     // Cost — cheaper is better. Scaled so premium models lose to cheap ones.
     score += -Math.min(effCost, 100) * 0.5;
@@ -187,8 +218,8 @@ export function scoreModels({ body, models }) {
       if (t.isFree) score += 25;
     }
 
-    // Request that needs long context: demote small-context models.
-    if (long && t.ctx > 0 && t.ctx < 128000) score -= 40;
+    // Long task on a model just above the floor: mild extra nudge toward roomier models.
+    if (long && t.ctx > 0 && t.ctx < Math.max(requiredContext, 128000)) score -= 40;
 
     return { m, i, score };
   });
