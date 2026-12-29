@@ -218,14 +218,25 @@ export function scoreModels({ body, models }) {
       if (t.isFree) score += 25;
     }
 
-    // Long task on a model just above the floor: mild extra nudge toward roomier models.
+    // A request that needs long context on a model just above the floor: mild extra nudge.
     if (long && t.ctx > 0 && t.ctx < Math.max(requiredContext, 128000)) score -= 40;
 
-    return { m, i, score };
+    // Hard eligibility: a seat that fails a requirement is EXCLUDED from routing
+    // (not merely ranked lower), so "auto" never falls back onto a model that
+    // cannot carry the request (wrong modalities, no tool support, or a window
+    // smaller than prompt+output).
+    const eligible = missingHard.length === 0
+      && (!wantsTools || caps.tools === true)
+      && (t.ctx === 0 || t.ctx >= requiredContext);
+
+    return { m, i, score, eligible };
   });
 
   rows.sort((a, b) => (b.score - a.score) || (a.i - b.i));
-  return rows.map((r) => r.m);
+  // Prefer only eligible seats; degrade to the full ordered list only when
+  // nothing qualifies (so an impossible request still gets a best-effort try).
+  const eligibleRows = rows.filter((r) => r.eligible);
+  return (eligibleRows.length ? eligibleRows : rows).map((r) => r.m);
 }
 
 /**
