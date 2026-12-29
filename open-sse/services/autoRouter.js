@@ -14,6 +14,9 @@ import { getPricingForModel } from "../providers/pricing.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 
 const HARD_CAPS = ["vision", "pdf", "audioInput", "videoInput"];
+// Cost used when a model has no pricing entry. Keeps an unknown (often
+// premium) model from masquerading as free and outranking a real $0 model.
+const UNKNOWN_COST = 8;
 
 function splitModel(modelStr) {
   if (typeof modelStr !== "string") return { provider: "", model: "" };
@@ -121,9 +124,18 @@ function modelTraits(provider, model, caps, cost) {
   const id = `${provider}/${model}`.toLowerCase();
   const isCoder = /coder|codex|starcoder|devstral|deepseek|qwen.*code|code-/.test(id);
   const isReasoning = /reason|think|gpt-oss|nemotron|glm|\bsol\b|astra|terra|luna|o\d/.test(id);
-  const isFree = cost <= 0 || /free/.test(id);
+  // "free" only when the id says so or the price table explicitly bills $0.
+  const isFree = /free/.test(id) || (cost !== null && cost <= 0);
   const ctx = caps.contextWindow || 0;
   return { isCoder, isReasoning, isFree, ctx };
+}
+
+function priceCost(price) {
+  if (!price || typeof price !== "object") return null;
+  const hasIn = typeof price.input === "number";
+  const hasOut = typeof price.output === "number";
+  if (!hasIn && !hasOut) return null;
+  return (price.input || 0) + (price.output || 0);
 }
 
 /**
@@ -131,18 +143,20 @@ function modelTraits(provider, model, caps, cost) {
  * @param {{ body: object, models: string[], log?: object }} opts
  * @returns {string[]} ordered models
  */
-export function scoreModels({ body, models, log }) {
+export function scoreModels({ body, models }) {
   const text = lastUserText(body);
   const { task, long } = classifyTask(text, body);
   const needs = detectNeededCaps(body);
+  const wantsTools = Array.isArray(body?.tools) && body.tools.length > 0;
 
   const rows = (models || []).map((m, i) => {
     const { provider, model } = splitModel(m);
     const caps = getCapabilitiesForModel(provider, model) || {};
     let price = null;
     try { price = getPricingForModel(provider, model); } catch { price = null; }
-    const cost = price ? (price.input || 0) + (price.output || 0) : 0;
+    const cost = priceCost(price);
     const t = modelTraits(provider, model, caps, cost);
+    const effCost = cost === null ? UNKNOWN_COST : cost;
 
     let score = 0;
 
@@ -151,25 +165,27 @@ export function scoreModels({ body, models, log }) {
     const missingHard = [...needs].filter((c) => HARD_CAPS.includes(c) && caps[c] !== true);
     if (missingHard.length) score -= 1000 * missingHard.length;
 
+    // A request carrying tools cannot be served by a model without tool support.
+    if (wantsTools && caps.tools === false) score -= 500;
+
+    // Cost — cheaper is better. Scaled so premium models lose to cheap ones.
+    score += -Math.min(effCost, 100) * 0.5;
+    if (t.isFree) score += 20;
+
     // Task fit.
     if (task === "code") {
       if (t.isCoder) score += 30;
-      if (t.isReasoning) score += 12;
+      if (t.isReasoning) score += 10;
     } else if (task === "reason") {
       if (t.isReasoning) score += 30;
       if (t.isCoder) score += 8;
     } else if (task === "long") {
       if (t.ctx >= 200000) score += 25;
-      else if (t.ctx >= 100000) score += 12;
+      else if (t.ctx >= 128000) score += 10;
     } else {
-      // Simple chat: prefer free/cheap.
-      if (t.isFree) score += 25;
-      score += 20 / Math.max(cost, 0.1);
+      // Simple chat: prefer free/cheap without rewarding premium reasoning.
+      if (t.isFree) score += 15;
     }
-
-    // Cost is always a (secondary) factor — cheaper is better.
-    if (t.isFree) score += 15;
-    score += -Math.min(cost, 200) * 0.15;
 
     // Request that needs long context: demote small-context models.
     if (long && t.ctx > 0 && t.ctx < 128000) score -= 40;
@@ -189,7 +205,7 @@ export function scoreModels({ body, models, log }) {
 export async function orderByAuto({ body, models, log }) {
   if (!Array.isArray(models) || models.length <= 1) return models || [];
   try {
-    const ordered = scoreModels({ body, models, log });
+    const ordered = scoreModels({ body, models });
     log?.info?.("COMBO", `auto-router ordered [${ordered.join(", ")}]`);
     return ordered;
   } catch (err) {
