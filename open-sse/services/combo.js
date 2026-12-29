@@ -15,6 +15,7 @@ import {
   clearStickyComboSession,
   orderModelsByChoice,
 } from "./systemoneRouter.js";
+import { orderByAuto } from "./autoRouter.js";
 
 // Peek a 2xx combo response for real content. Returns null for non-SSE responses (leave
 // them untouched). For SSE, returns { outcome: "content"|"empty", finishReason, response }
@@ -447,6 +448,10 @@ export async function handleComboChat({
         log.warn("COMBO", `smart-router error, fallback to order: [${models.join(", ")}]`, { error: err?.message || String(err) });
       }
     }
+  } else if (comboStrategy === "auto") {
+    // Cost + task + capability scoring: put the most appropriate model first,
+    // then let the fallback loop below provide resilience.
+    rotatedModels = await orderByAuto({ body, models, log });
   } else {
     // Apply rotation strategy if enabled
     rotatedModels = getRotatedModels(models, comboName, comboStrategy, comboStickyLimit);

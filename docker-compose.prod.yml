@@ -46,11 +46,11 @@ services:
       - traefik.http.services.alharih-utilities-9router-hnlcti-9-websecure.loadbalancer.server.port=20128
       - traefik.http.routers.alharih-utilities-9router-hnlcti-9-websecure.service=alharih-utilities-9router-hnlcti-9-websecure
       - traefik.http.routers.alharih-utilities-9router-hnlcti-9-websecure.tls.certresolver=letsencrypt
-      - traefik.docker.network=dokploy-network
       - traefik.http.routers.alharih-utilities-9router-hnlcti-7-web.rule=Host(`alharih-utilities-9router-6054e3-94-250-202-119.sslip.io`)
       - traefik.http.routers.alharih-utilities-9router-hnlcti-7-web.entrypoints=web
       - traefik.http.services.alharih-utilities-9router-hnlcti-7-web.loadbalancer.server.port=20128
       - traefik.http.routers.alharih-utilities-9router-hnlcti-7-web.service=alharih-utilities-9router-hnlcti-7-web
+      - traefik.docker.network=dokploy-network
       - traefik.enable=true
       - dokploy.organization.id=sH13n7mZhm0TSY37dJmLU
       - dokploy.project.id=2E5jT_ns3_fjXyi9RXxYO

@@ -1,0 +1,199 @@
+/**
+ * "auto" combo strategy — heuristic cost + task + capability scoring.
+ *
+ * Orders a combo's candidate models so the most appropriate one (cheapest
+ * capable model for the task) is tried first. The combo's existing fallback
+ * loop still runs afterwards, so an ordering mistake degrades to plain
+ * fallback rather than a failure.
+ *
+ * Pure: reads only the static provider pricing/capability tables (and their
+ * synced list-price overlays). No DB, no network, no external service.
+ */
+
+import { getPricingForModel } from "../providers/pricing.js";
+import { getCapabilitiesForModel } from "../providers/capabilities.js";
+
+const HARD_CAPS = ["vision", "pdf", "audioInput", "videoInput"];
+
+function splitModel(modelStr) {
+  if (typeof modelStr !== "string") return { provider: "", model: "" };
+  const slash = modelStr.indexOf("/");
+  return slash > 0
+    ? { provider: modelStr.slice(0, slash), model: modelStr.slice(slash + 1) }
+    : { provider: "", model: modelStr };
+}
+
+function textFromContent(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part?.type === "text" && typeof part.text === "string") return part.text;
+        return "";
+      })
+      .filter(Boolean)
+      .join(" ");
+  }
+  return "";
+}
+
+/** Latest user turn text (truncated) — used for task classification. */
+export function lastUserText(body, maxChars = 4000) {
+  if (!body || typeof body !== "object") return "";
+  const messages = Array.isArray(body.messages) ? body.messages : null;
+  if (messages && messages.length > 0) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg?.role === "user" || (!msg?.role && msg?.content)) {
+        const text = textFromContent(msg.content ?? msg.text);
+        if (text && text.trim()) return text.trim().slice(0, maxChars);
+      }
+    }
+    const last = messages[messages.length - 1];
+    const t = textFromContent(last?.content ?? last?.text);
+    if (t) return t.trim().slice(0, maxChars);
+  }
+  if (typeof body.prompt === "string" && body.prompt.trim()) return body.prompt.trim().slice(0, maxChars);
+  if (typeof body.input === "string" && body.input.trim()) return body.input.trim().slice(0, maxChars);
+  return "";
+}
+
+/** Hard input modalities required by the current user turn. */
+export function detectNeededCaps(body) {
+  const needs = new Set();
+  if (!body || typeof body !== "object") return needs;
+  const messages = Array.isArray(body.messages) ? body.messages
+    : (Array.isArray(body.input) ? body.input : null);
+  if (!messages) return needs;
+
+  // Scan only the trailing user turn so history media doesn't pin the combo.
+  const isAssistant = (r) => r === "assistant" || r === "model";
+  let start = messages.length - 1;
+  while (start >= 0 && !isAssistant(messages[start]?.role)) start--;
+
+  for (let i = start + 1; i < messages.length; i++) {
+    const msg = messages[i];
+    const content = msg?.content;
+    if (Array.isArray(content)) {
+      for (const part of content) {
+        if (!part || typeof part === "string") continue;
+        const type = part.type;
+        if (type === "image_url" || type === "image" || type === "input_image") needs.add("vision");
+        else if (type === "input_audio" || type === "audio_url") needs.add("audioInput");
+        else if (type === "file" || type === "document") needs.add("pdf");
+      }
+    }
+    const raw = typeof content === "string" ? content : "";
+    if (raw.includes("data:image/")) needs.add("vision");
+    if (raw.includes("data:audio/")) needs.add("audioInput");
+    if (raw.includes("data:application/pdf")) needs.add("pdf");
+  }
+  return needs;
+}
+
+/**
+ * Classify the request into a coarse task class.
+ * @returns {{ task: "code"|"reason"|"long"|"chat", long: boolean }}
+ */
+export function classifyTask(prompt, body) {
+  const p = (prompt || "").toLowerCase();
+  const hasTools = Array.isArray(body?.tools) && body.tools.length > 0;
+  const codeSignals = [
+    "```", "function ", "def ", "class ", "import ", "const ", "select ", "<html",
+    ".js", " bug", "debug", "refactor", "unit test", "compile", "stack trace",
+    "traceback", "regex", " npm ", " pip ", "git ", "api", "json", "sql",
+  ];
+  const reasonSignals = [
+    "prove", "derive", "calculate", "step by step", "step-by-step", "algorithm",
+    "complexity", "equation", "logic", "reason", "explain why", "analyze",
+  ];
+  const long = (prompt || "").length > 3000;
+  const codeHit = hasTools || codeSignals.some((s) => p.includes(s));
+  const reasonHit = reasonSignals.some((s) => p.includes(s));
+  if (codeHit) return { task: "code", long };
+  if (reasonHit) return { task: "reason", long };
+  if (long) return { task: "long", long: true };
+  return { task: "chat", long };
+}
+
+function modelTraits(provider, model, caps, cost) {
+  const id = `${provider}/${model}`.toLowerCase();
+  const isCoder = /coder|codex|starcoder|devstral|deepseek|qwen.*code|code-/.test(id);
+  const isReasoning = /reason|think|gpt-oss|nemotron|glm|\bsol\b|astra|terra|luna|o\d/.test(id);
+  const isFree = cost <= 0 || /free/.test(id);
+  const ctx = caps.contextWindow || 0;
+  return { isCoder, isReasoning, isFree, ctx };
+}
+
+/**
+ * Score and order combo models. Higher score = tried first.
+ * @param {{ body: object, models: string[], log?: object }} opts
+ * @returns {string[]} ordered models
+ */
+export function scoreModels({ body, models, log }) {
+  const text = lastUserText(body);
+  const { task, long } = classifyTask(text, body);
+  const needs = detectNeededCaps(body);
+
+  const rows = (models || []).map((m, i) => {
+    const { provider, model } = splitModel(m);
+    const caps = getCapabilitiesForModel(provider, model) || {};
+    let price = null;
+    try { price = getPricingForModel(provider, model); } catch { price = null; }
+    const cost = price ? (price.input || 0) + (price.output || 0) : 0;
+    const t = modelTraits(provider, model, caps, cost);
+
+    let score = 0;
+
+    // Capability gate: missing a required hard modality is disqualifying —
+    // demote hard but keep for fallback (a capable model may still fail later).
+    const missingHard = [...needs].filter((c) => HARD_CAPS.includes(c) && caps[c] !== true);
+    if (missingHard.length) score -= 1000 * missingHard.length;
+
+    // Task fit.
+    if (task === "code") {
+      if (t.isCoder) score += 30;
+      if (t.isReasoning) score += 12;
+    } else if (task === "reason") {
+      if (t.isReasoning) score += 30;
+      if (t.isCoder) score += 8;
+    } else if (task === "long") {
+      if (t.ctx >= 200000) score += 25;
+      else if (t.ctx >= 100000) score += 12;
+    } else {
+      // Simple chat: prefer free/cheap.
+      if (t.isFree) score += 25;
+      score += 20 / Math.max(cost, 0.1);
+    }
+
+    // Cost is always a (secondary) factor — cheaper is better.
+    if (t.isFree) score += 15;
+    score += -Math.min(cost, 200) * 0.15;
+
+    // Request that needs long context: demote small-context models.
+    if (long && t.ctx > 0 && t.ctx < 128000) score -= 40;
+
+    return { m, i, score };
+  });
+
+  rows.sort((a, b) => (b.score - a.score) || (a.i - b.i));
+  return rows.map((r) => r.m);
+}
+
+/**
+ * Combo strategy entry point. Returns the ordered candidate list; never throws.
+ * @param {{ body: object, models: string[], log?: object }} opts
+ * @returns {Promise<string[]>}
+ */
+export async function orderByAuto({ body, models, log }) {
+  if (!Array.isArray(models) || models.length <= 1) return models || [];
+  try {
+    const ordered = scoreModels({ body, models, log });
+    log?.info?.("COMBO", `auto-router ordered [${ordered.join(", ")}]`);
+    return ordered;
+  } catch (err) {
+    log?.warn?.("COMBO", `auto-router error, using original order: ${err?.message || String(err)}`);
+    return models;
+  }
+}
