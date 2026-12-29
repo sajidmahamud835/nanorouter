@@ -170,21 +170,21 @@ export function scoreModels({ body, models }) {
 
     // Cost — cheaper is better. Scaled so premium models lose to cheap ones.
     score += -Math.min(effCost, 100) * 0.5;
-    if (t.isFree) score += 20;
 
     // Task fit.
     if (task === "code") {
-      if (t.isCoder) score += 30;
+      // Task-fit dominates cost here: a coder beats a cheap generic model.
+      if (t.isCoder) score += 40;
       if (t.isReasoning) score += 10;
     } else if (task === "reason") {
-      if (t.isReasoning) score += 30;
+      if (t.isReasoning) score += 35;
       if (t.isCoder) score += 8;
     } else if (task === "long") {
       if (t.ctx >= 200000) score += 25;
       else if (t.ctx >= 128000) score += 10;
     } else {
-      // Simple chat: prefer free/cheap without rewarding premium reasoning.
-      if (t.isFree) score += 15;
+      // Simple chat: strongly prefer free/cheap; don't reward premium reasoning.
+      if (t.isFree) score += 25;
     }
 
     // Request that needs long context: demote small-context models.
