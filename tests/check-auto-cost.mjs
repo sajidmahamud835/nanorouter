@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { classifyTask, scoreModels } from '../open-sse/services/autoRouter.js';
+const tools = [{type:'function', function:{name:'wait'}}];
+const astra = 'cx/gpt-6.3-astra[1m]', free = 'oc/nemotron-3.5-lightning-free', sol = 'cx/gpt-6.1-sol';
+const rank = (content, models = [astra,free,sol]) => scoreModels({models, body:{tools,messages:[{role:'user',content}]}});
+assert.equal(rank('count 1 to 10 with 10 sec pause')[0], free);
+assert.equal(classifyTask('hi',{tools}).task,'chat');
+assert.equal(classifyTask('debug this function',{tools}).task,'code');
+assert.equal(rank('debug this function')[0],free);
+assert.equal(rank('debug this function',[astra,sol])[0],sol);
+assert.deepEqual(rank('hi',[astra]),[astra]);
+assert.deepEqual(scoreModels({models:[free,astra],body:{tools,system:'x'.repeat(1000000),prompt:'hi'}}),[astra]);
+console.log('7 routing checks passed');

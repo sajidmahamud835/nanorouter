@@ -120,7 +120,7 @@ export function detectNeededCaps(body) {
  */
 export function classifyTask(prompt, body) {
   const p = (prompt || "").toLowerCase();
-  const hasTools = Array.isArray(body?.tools) && body.tools.length > 0;
+  // Tool availability constrains eligibility, not user intent.
   const codeSignals = [
     "```", "function ", "def ", "class ", "import ", "const ", "select ", "<html",
     ".js", " bug", "debug", "refactor", "unit test", "compile", "stack trace",
@@ -131,7 +131,7 @@ export function classifyTask(prompt, body) {
     "complexity", "equation", "logic", "reason", "explain why", "analyze",
   ];
   const long = (prompt || "").length > 3000;
-  const codeHit = hasTools || codeSignals.some((s) => p.includes(s));
+  const codeHit = codeSignals.some((s) => p.includes(s));
   const reasonHit = reasonSignals.some((s) => p.includes(s));
   if (codeHit) return { task: "code", long };
   if (reasonHit) return { task: "reason", long };
@@ -179,10 +179,13 @@ export function scoreModels({ body, models }) {
     const { provider, model } = splitModel(m);
     const caps = getCapabilitiesForModel(provider, model) || {};
     let price = null;
-    try { price = getPricingForModel(provider, model); } catch { price = null; }
+    try {
+      price = getPricingForModel(provider, model);
+      if (!price && model.endsWith("[1m]")) price = getPricingForModel(provider, model.slice(0, -4));
+    } catch { price = null; }
     const cost = priceCost(price);
     const t = modelTraits(provider, model, caps, cost);
-    const effCost = cost === null ? UNKNOWN_COST : cost;
+    const effCost = t.isFree ? 0 : (cost ?? UNKNOWN_COST);
 
     let score = 0;
 
