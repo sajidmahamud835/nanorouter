@@ -10,6 +10,7 @@ import { PROVIDER_MODELS } from "@/shared/constants/models";
 import { GEMINI_NATIVE_TTS_FETCH_TIMEOUT_MS } from "open-sse/config/runtimeConfig.js";
 import { initTranslators } from "open-sse/translator/index.js";
 import { getKeyAccessContext, enforceKeyAccessResolved } from "@/sse/services/keyAccess.js";
+import { withRequestTenant } from "@/sse/services/tenantAuth.js";
 
 let initialized = false;
 const GEMINI_NATIVE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -51,7 +52,7 @@ export async function OPTIONS() {
  * The upstream handleChat returns OpenAI SSE format; we transform it to
  * Gemini SSE format on the fly via transformOpenAISSEToGeminiSSE().
  */
-export async function POST(request, { params }) {
+async function postGeminiInner(request, { params }) {
   await ensureInitialized();
 
   try {
@@ -588,4 +589,8 @@ async function convertOpenAIResponseToGemini(response, model) {
   return Response.json(geminiResponse, {
     headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
   });
+}
+
+export async function POST(request, context) {
+  return withRequestTenant(request, () => postGeminiInner(request, context));
 }

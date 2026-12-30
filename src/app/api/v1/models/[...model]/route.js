@@ -1,5 +1,6 @@
 import { buildModelsList } from "../route.js";
 import { getKeyAccessContext, filterModelsListForKey } from "@/sse/services/keyAccess.js";
+import { withRequestTenant } from "@/sse/services/tenantAuth.js";
 
 // URL slug → service kind(s). `web` covers both webSearch and webFetch.
 const KIND_SLUG_MAP = {
@@ -38,7 +39,7 @@ function json(data, options = {}) {
  * GET /v1/models/{provider}/{model} - OpenAI-compatible single model lookup.
  * Supported kinds: image, tts, stt, embedding, image-to-text, web.
  */
-export async function GET(request, { params }) {
+async function getModelInner(request, { params }) {
   try {
     const { model } = await params;
     const path = Array.isArray(model) ? model : [model];
@@ -77,4 +78,8 @@ export async function GET(request, { params }) {
       { status: 500 },
     );
   }
+}
+
+export async function GET(request, context) {
+  return withRequestTenant(request, () => getModelInner(request, context));
 }

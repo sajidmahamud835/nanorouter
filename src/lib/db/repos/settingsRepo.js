@@ -1,5 +1,7 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+import { makeKv } from "../helpers/kvStore.js";
+import { getTenantId } from "../tenantContext.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 const DEFAULT_HEADROOM_URL = process.env.HEADROOM_URL || "http://localhost:8787";
@@ -120,16 +122,23 @@ function legacyPromptConfig(system) {
 
 export async function getSettings() {
   const raw = await readRaw();
-  return mergeWithDefaults(raw);
+  const tenantRaw = await makeKv("tenantSettings").get("data", null);
+  return mergeWithDefaults(tenantRaw ? { ...raw, ...tenantRaw } : raw);
 }
 
 // Atomic read-merge-write inside transaction (prevents losing concurrent updates)
 export async function updateSettings(updates) {
   const db = await getAdapter();
   let next;
-  db.transaction(function () {
+  const tenantKv = makeKv("tenantSettings");
+  const tenantRaw = await tenantKv.get("data", null);
+  const readBase = () => {
     const row = db.get(`SELECT data FROM settings WHERE id = 1`);
-    const current = row ? parseJson(row.data, {}) : {};
+    const base = row ? parseJson(row.data, {}) : {};
+    return { ...base, ...(tenantRaw || {}) };
+  };
+  db.transaction(function () {
+    const current = readBase();
     next = { ...current, ...updates };
     // Legacy clients edit only the active preset's system text, never its pairs.
     if (typeof updates.customPrompt === "string" && !updates.customPromptConfig) {
@@ -139,11 +148,12 @@ export async function updateSettings(updates) {
       else next.customPromptConfig = legacyPromptConfig(updates.customPrompt);
     }
     if (next.customPromptConfig) delete next.customPrompt;
-    db.run(
+    if (!getTenantId()) db.run(
       `INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
       [stringifyJson(next)],
     );
   });
+  if (getTenantId()) await tenantKv.set("data", next);
   return mergeWithDefaults(next);
 }
 

@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+import { getTenantId, tenantWhere, tenantParams } from "../tenantContext.js";
 
 const OPTIONAL_FIELDS = [
   "displayName", "email", "globalPriority", "defaultModel",
@@ -95,6 +96,8 @@ export async function getProviderConnections(filter = {}) {
   const params = [];
   if (filter.provider) { where.push("provider = ?"); params.push(filter.provider); }
   if (filter.isActive !== undefined) { where.push("isActive = ?"); params.push(filter.isActive ? 1 : 0); }
+  const scope = tenantWhere();
+  if (scope) { where.push(scope.replace(/^ AND /, "")); params.push(getTenantId()); }
   const sql = `SELECT * FROM providerConnections${where.length ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const rows = db.all(sql, params);
   const list = rows.map(rowToConn);
@@ -104,7 +107,7 @@ export async function getProviderConnections(filter = {}) {
 
 export async function getProviderConnectionById(id) {
   const db = await getAdapter();
-  const row = db.get(`SELECT * FROM providerConnections WHERE id = ?`, [id]);
+  const row = db.get(`SELECT * FROM providerConnections WHERE id = ?${tenantWhere()}`, tenantParams(id));
   return rowToConn(row);
 }
 
@@ -264,7 +267,7 @@ export async function updateProviderConnection(id, data) {
   const db = await getAdapter();
   let result;
   db.transaction(() => {
-    const row = db.get(`SELECT * FROM providerConnections WHERE id = ?`, [id]);
+    const row = db.get(`SELECT * FROM providerConnections WHERE id = ?${tenantWhere()}`, tenantParams(id));
     if (!row) { result = null; return; }
     const existing = rowToConn(row);
     const normalized = resetHealthStateOnActivation(existing, data);

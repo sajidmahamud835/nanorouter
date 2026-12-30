@@ -112,6 +112,7 @@ export async function getKeyAccessContext(request) {
   return {
     keyId: record.id,
     keyName: record.name || record.id,
+    tenantId: record.tenantId ?? null,
     restricted,
     denied,
     allow: record.access?.allow || [],

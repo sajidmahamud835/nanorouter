@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+import { tenantWhere, tenantParams } from "../tenantContext.js";
 
 function rowToCombo(row) {
   if (!row) return null;
@@ -16,7 +17,7 @@ function rowToCombo(row) {
 
 export async function getCombos() {
   const db = await getAdapter();
-  const rows = db.all(`SELECT * FROM combos ORDER BY createdAt ASC`);
+  const rows = db.all(`SELECT * FROM combos WHERE 1=1${tenantWhere()} ORDER BY createdAt ASC`, tenantParams());
   return rows.map(rowToCombo);
 }
 
@@ -28,7 +29,7 @@ export async function getComboById(id) {
 
 export async function getComboByName(name) {
   const db = await getAdapter();
-  const row = db.get(`SELECT * FROM combos WHERE name = ?`, [name]);
+  const row = db.get(`SELECT * FROM combos WHERE name = ?${tenantWhere()}`, tenantParams(name));
   return rowToCombo(row);
 }
 

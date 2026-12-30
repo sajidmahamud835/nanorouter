@@ -1,8 +1,9 @@
-import { v4 as uuidv4 } from "uuid";
+import crypto from "node:crypto";
 import { getAdapter } from "../driver.js";
 import { keyAccessFromColumns, keyAccessToColumns } from "@/shared/utils/keyAccess.js";
 import { KEY_ACCESS_UNRESTRICTED } from "@/shared/constants/keyAccess.js";
 import { isKeyExpired, limitPeriodBounds } from "@/shared/utils/keyLimits.js";
+import { getTenantId, tenantOwnWhere, tenantParams } from "../tenantContext.js";
 
 function limitFromColumns(row) {
   if (!row.limitType || !(row.limitValue > 0)) return null;
@@ -23,6 +24,7 @@ function rowToKey(row) {
     machineId: row.machineId,
     isActive: row.isActive === 1 || row.isActive === true,
     createdAt: row.createdAt,
+    tenantId: row.tenantId ?? null,
     access: keyAccessFromColumns(row.accessRestricted, row.accessAllow),
     limit: limitFromColumns(row),
     expiresAt: row.expiresAt || null,
@@ -31,13 +33,16 @@ function rowToKey(row) {
 
 export async function getApiKeys() {
   const db = await getAdapter();
-  const rows = db.all(`SELECT * FROM apiKeys ORDER BY createdAt ASC`);
+  const t = getTenantId();
+  const rows = t
+    ? db.all(`SELECT * FROM apiKeys WHERE tenantId = ? ORDER BY createdAt ASC`, [t])
+    : db.all(`SELECT * FROM apiKeys ORDER BY createdAt ASC`);
   return rows.map(rowToKey);
 }
 
 export async function getApiKeyById(id) {
   const db = await getAdapter();
-  const row = db.get(`SELECT * FROM apiKeys WHERE id = ?`, [id]);
+  const row = db.get(`SELECT * FROM apiKeys WHERE id = ?${tenantOwnWhere()}`, tenantParams(id));
   return rowToKey(row);
 }
 
@@ -55,22 +60,23 @@ export async function createApiKey(name, machineId, limits = {}) {
   const { generateApiKeyWithMachine } = await import("@/shared/utils/apiKey");
   const result = generateApiKeyWithMachine(machineId);
   const apiKey = {
-    id: uuidv4(),
+    id: crypto.randomUUID(),
     name,
     note: null,
     key: result.key,
     machineId,
     isActive: true,
     createdAt: new Date().toISOString(),
+    tenantId: getTenantId(),
     access: { restricted: false, allow: [] },
     limit: limits.limit || null,
     expiresAt: limits.expiresAt || null,
   };
   const cols = keyAccessToColumns(KEY_ACCESS_UNRESTRICTED);
   db.run(
-    `INSERT INTO apiKeys(id, key, name, machineId, isActive, createdAt, accessRestricted, accessAllow, note, limitType, limitValue, limitReset, expiresAt) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO apiKeys(id, key, name, machineId, isActive, createdAt, accessRestricted, accessAllow, note, limitType, limitValue, limitReset, expiresAt, tenantId) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [apiKey.id, apiKey.key, apiKey.name, apiKey.machineId, 1, apiKey.createdAt, cols.accessRestricted, cols.accessAllow, apiKey.note,
-      ...limitToColumns(apiKey.limit), apiKey.expiresAt]
+      ...limitToColumns(apiKey.limit), apiKey.expiresAt, apiKey.tenantId]
   );
   return apiKey;
 }
@@ -79,7 +85,7 @@ export async function updateApiKey(id, data) {
   const db = await getAdapter();
   let result = null;
   db.transaction(() => {
-    const row = db.get(`SELECT * FROM apiKeys WHERE id = ?`, [id]);
+    const row = db.get(`SELECT * FROM apiKeys WHERE id = ?${tenantOwnWhere()}`, tenantParams(id));
     if (!row) return;
     const merged = { ...rowToKey(row), ...data };
     const cols = keyAccessToColumns(merged.access);
@@ -88,14 +94,14 @@ export async function updateApiKey(id, data) {
       [merged.key, merged.name, merged.machineId, merged.isActive ? 1 : 0, cols.accessRestricted, cols.accessAllow, merged.note || null,
         ...limitToColumns(merged.limit), merged.expiresAt || null, id]
     );
-    result = rowToKey(db.get(`SELECT * FROM apiKeys WHERE id = ?`, [id]));
+    result = rowToKey(db.get(`SELECT * FROM apiKeys WHERE id = ?${tenantOwnWhere()}`, tenantParams(id)));
   });
   return result;
 }
 
 export async function deleteApiKey(id) {
   const db = await getAdapter();
-  const res = db.run(`DELETE FROM apiKeys WHERE id = ?`, [id]);
+  const res = db.run(`DELETE FROM apiKeys WHERE id = ?${tenantOwnWhere()}`, tenantParams(id));
   return (res?.changes ?? 0) > 0;
 }
 
