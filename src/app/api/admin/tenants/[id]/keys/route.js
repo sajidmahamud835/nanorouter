@@ -27,7 +27,7 @@ export async function POST(request, { params }) {
   if (!tenant) return errorResponse(HTTP_STATUS.NOT_FOUND, "Tenant not found");
   let name;
   try { name = (await request.json())?.name?.trim() || tenant.name; } catch { name = tenant.name; }
-  const machineId = crypto.randomBytes(8).toString("hex");
+  const machineId = require("node:crypto").randomBytes(8).toString("hex");
   const key = await runWithTenant(id, () => createApiKey(name, machineId));
   return Response.json({ apiKey: key.key }, { status: 201 });
 }
